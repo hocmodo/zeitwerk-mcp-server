@@ -10,7 +10,7 @@ This extension connects Claude Desktop to [Zeitwerk](http://www.hocmodo.nl), a p
 - **Timer control** — Start and stop the in-app timer through natural language ("start the timer on Website Redesign")
 - **Time logging** — Log hours in natural language ("2.5h on Website Redesign — fixed nav bug")
 - **Reporting** — Get timesheet and earnings summaries by day, week, month, or custom range
-- **Invoicing** — Draft, confirm, and create invoices from unbilled time; mark invoices as paid; download PDFs
+- **Invoicing** — Create invoices from unbilled time, as a final invoice or an editable draft; VAT per line and reverse charge; mark invoices paid or unpaid; download PDFs
 - **Project & customer management** — Create and update customers and projects without opening the app
 - **Import** — Bulk-import time entries from `.xlsx`, `.xls`, or `.csv` files
 - **Dashboard** — Instant snapshot of today's hours, this week, this month, and outstanding invoice totals
@@ -60,10 +60,10 @@ Or install manually by adding the following to your `claude_desktop_config.json`
 | `create_time_entry` | Log a new time entry |
 | `update_time_entry` | Edit an existing time entry |
 | `delete_time_entry` | Soft-delete a time entry |
-| `get_invoices` | List invoices, filtered by status (unpaid, paid, overdue), customer or date range |
-| `get_invoice` | One invoice with its line items |
-| `create_invoice` | Create an invoice with line items, an optional subject and line descriptions |
-| `update_invoice` | Mark an invoice as paid (with the payment date) or unpaid |
+| `get_invoices` | List invoices, filtered by status (draft, unpaid, paid, overdue), customer or date range |
+| `get_invoice` | One invoice with its line items and VAT per rate |
+| `create_invoice` | Create an invoice or a draft with line items, VAT per line, reverse charge, an optional subject and line descriptions |
+| `update_invoice` | Mark an invoice paid (with the payment date) or unpaid; edit a draft and finalize it |
 | `delete_invoice` | Delete an invoice |
 | `get_invoice_pdf` | Download an invoice PDF to your Downloads folder |
 | `import_time_entries` | Import entries from an Excel or CSV file |
@@ -108,7 +108,7 @@ Or install manually by adding the following to your `claude_desktop_config.json`
 - Look up Blue Ridge Consulting customer ID
 - Fetch unbilled time entries for March 2026
 - Show draft invoice summary for confirmation
-- Create invoice in Zeitwerk
+- Create invoice in Zeitwerk (or, if asked, a draft that can be edited and finalized later)
 
 ### Example 6: Import time entries from a file
 **User prompt:** "Can you import the excel sheets from the working folder into the Marketing project for Acme Corp in Zeitwerk?"

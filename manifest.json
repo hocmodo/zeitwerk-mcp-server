@@ -74,19 +74,19 @@
     },
     {
       "name": "get_invoices",
-      "description": "List invoices, optionally filtered by status (unpaid, paid, overdue), customer and date range."
+      "description": "List invoices, optionally filtered by status (draft, unpaid, paid, overdue), customer and date range."
     },
     {
       "name": "get_invoice",
-      "description": "Get one invoice including its line items."
+      "description": "Get one invoice including its line items and VAT per rate."
     },
     {
       "name": "create_invoice",
-      "description": "Create a new invoice with line items."
+      "description": "Create a new invoice or draft with line items, VAT per line and optional reverse charge."
     },
     {
       "name": "update_invoice",
-      "description": "Mark an invoice as paid (optionally on a given date) or back to unpaid."
+      "description": "Mark an invoice paid or unpaid, or edit and finalize a draft."
     },
     {
       "name": "delete_invoice",
