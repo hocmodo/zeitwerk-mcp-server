@@ -133,6 +133,33 @@ function apiRequestMultipart(urlPath, fields, filePath) {
 
 // --- MCP Protocol ---
 
+// Invoice lines, shared by create_invoice and update_invoice.
+const LINE_ITEMS_SCHEMA = {
+  type: "array",
+  items: {
+    type: "object",
+    properties: {
+      project_id:  { type: "string" },
+      hours:       { type: "number" },
+      rate:        { type: "number" },
+      amount:      { type: "number" },
+      description: { type: "string", description: "Optional line text printed instead of the project name, e.g. 'Development, March 2026'" },
+      vat_rate:    { type: "number", description: "VAT percentage for this line, e.g. 21, 9 or 0 (optional; defaults to the invoice's tax)" },
+    },
+    required: ["project_id", "hours", "rate"],
+  },
+};
+
+// The API wants numeric ids; tool arguments carry them as strings.
+function withNumericIDs(invoice) {
+  const body = { ...invoice };
+  if (body.customer_id !== undefined) body.customer_id = parseInt(body.customer_id, 10);
+  if (body.line_items) {
+    body.line_items = body.line_items.map(item => ({ ...item, project_id: parseInt(item.project_id, 10) }));
+  }
+  return body;
+}
+
 const TOOLS = [
   {
     name: "start_timer",
@@ -293,11 +320,11 @@ const TOOLS = [
   },
   {
     name: "get_invoices",
-    description: "List invoices without their line items. Each has subject, paid_date (when paid) and an overdue flag. Optionally filter by status ('unpaid', 'paid', or 'overdue' = unpaid and past the due date), customer, and invoice-date range.",
+    description: "List invoices without their line items. Each has status ('draft', 'unpaid' or 'paid'), subject, paid_date (when paid), reverse_charge and an overdue flag. Optionally filter by status ('draft', 'unpaid', 'paid', or 'overdue' = unpaid and past the due date; drafts are never unpaid or overdue), customer, and invoice-date range.",
     inputSchema: {
       type: "object",
       properties: {
-        status:      { type: "string", enum: ["unpaid", "paid", "overdue"], description: "Filter by status (optional)" },
+        status:      { type: "string", enum: ["draft", "unpaid", "paid", "overdue"], description: "Filter by status (optional)" },
         customer_id: { type: "string", description: "Only invoices for this customer (optional)" },
         from:        { type: "string", description: "Invoice date on or after, YYYY-MM-DD (optional)" },
         to:          { type: "string", description: "Invoice date on or before, YYYY-MM-DD (optional)" },
@@ -307,7 +334,7 @@ const TOOLS = [
   },
   {
     name: "get_invoice",
-    description: "Get one invoice including its line items (project name, hours, rate, amount, description).",
+    description: "Get one invoice including its line items (project name, hours, rate, amount, description, vat_rate) and vat_breakdown: the base and VAT per rate, e.g. [{rate: 21, base: 1000, vat: 210}]. Under reverse_charge the VAT is 0.",
     inputSchema: {
       type: "object",
       properties: {
@@ -319,31 +346,20 @@ const TOOLS = [
   },
   {
     name: "create_invoice",
-    description: "Create a new invoice with line items.",
+    description: "Create a new invoice with line items. By default it is final (status 'unpaid'). Use status 'draft' for an invoice that can still be edited with update_invoice and is finalized later; a draft's PDF is marked as a draft. VAT is per line: each line's vat_rate, else the invoice's tax.",
     inputSchema: {
       type: "object",
       properties: {
         customer_id:          { type: "string" },
+        status:               { type: "string", enum: ["unpaid", "draft"], description: "'unpaid' (default) creates a final invoice; 'draft' an editable draft" },
+        reverse_charge:       { type: "boolean", description: "VAT reverse charged (BTW verlegd): no VAT is charged and the PDF says so. Optional; defaults to the customer's setting" },
         invoice_number:       { type: "string", description: "e.g. 2026-042" },
         invoice_identifier:   { type: "string", description: "e.g. 2026-042" },
         invoice_date:         { type: "string", description: "YYYY-MM-DD" },
         due_date:             { type: "string", description: "YYYY-MM-DD" },
-        tax:                  { type: "number", description: "VAT percentage (e.g. 21.0)" },
+        tax:                  { type: "number", description: "Default VAT percentage for lines without their own vat_rate (e.g. 21.0)" },
         subject:              { type: "string", description: "Optional line printed under the customer's address, e.g. a PO number or project reference" },
-        line_items: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: {
-              project_id: { type: "string" },
-              hours:      { type: "number" },
-              rate:       { type: "number" },
-              amount:     { type: "number" },
-              description: { type: "string", description: "Optional line text printed instead of the project name, e.g. 'Development, March 2026'" },
-            },
-            required: ["project_id", "hours", "rate"],
-          },
-        },
+        line_items:           LINE_ITEMS_SCHEMA,
       },
       required: ["customer_id", "invoice_date"],
     },
@@ -351,15 +367,23 @@ const TOOLS = [
   },
   {
     name: "update_invoice",
-    description: "Mark an invoice as paid (optionally on a given date) or back to unpaid. Dates, tax and line items can't be changed; delete and recreate the invoice instead.",
+    description: "Change an invoice. A final invoice can only move between 'unpaid' and 'paid' (optionally with the payment date). A draft can be edited (customer, number, dates, subject, tax, reverse charge, line items) and finalized by setting status 'unpaid'; after that it is locked. A draft can't be marked paid before it is finalized, and a final invoice can't go back to draft.",
     inputSchema: {
       type: "object",
       properties: {
-        id:        { type: "string", description: "Invoice ID" },
-        status:    { type: "string", enum: ["unpaid", "paid"] },
-        paid_date: { type: "string", description: "Day the payment was received, YYYY-MM-DD (optional, default today; only with status 'paid')" },
+        id:                 { type: "string", description: "Invoice ID" },
+        status:             { type: "string", enum: ["unpaid", "paid"], description: "'unpaid' finalizes a draft, or marks a paid invoice unpaid again; 'paid' marks a final invoice paid" },
+        paid_date:          { type: "string", description: "Day the payment was received, YYYY-MM-DD (optional, default today; only with status 'paid')" },
+        customer_id:        { type: "string", description: "Draft only" },
+        invoice_identifier: { type: "string", description: "Draft only: the invoice number, e.g. 2026-042" },
+        invoice_date:       { type: "string", description: "Draft only: YYYY-MM-DD" },
+        due_date:           { type: "string", description: "Draft only: YYYY-MM-DD" },
+        subject:            { type: "string", description: "Draft only; an empty string removes it" },
+        tax:                { type: "number", description: "Draft only: default VAT percentage for lines without their own vat_rate" },
+        reverse_charge:     { type: "boolean", description: "Draft only: VAT reverse charged (BTW verlegd)" },
+        line_items:         { ...LINE_ITEMS_SCHEMA, description: "Draft only: replaces all lines" },
       },
-      required: ["id", "status"],
+      required: ["id"],
     },
     annotations: { title: "Update Invoice", destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
@@ -473,18 +497,12 @@ async function callTool(name, args) {
     case "delete_invoice":
       result = await apiRequest("DELETE", `/invoices/${encodeURIComponent(args.id)}`);
       break;
-    case "create_invoice": {
-      const invoiceArgs = {
-        ...args,
-        customer_id: parseInt(args.customer_id, 10),
-        line_items: args.line_items?.map(item => ({ ...item, project_id: parseInt(item.project_id, 10) })),
-      };
-      result = await apiRequest("POST", "/invoices", invoiceArgs);
+    case "create_invoice":
+      result = await apiRequest("POST", "/invoices", withNumericIDs(args));
       break;
-    }
     case "update_invoice": {
       const { id, ...body } = args;
-      result = await apiRequest("PATCH", `/invoices/${id}`, body);
+      result = await apiRequest("PATCH", `/invoices/${encodeURIComponent(id)}`, withNumericIDs(body));
       break;
     }
     case "get_invoice_pdf": {
